@@ -1,6 +1,6 @@
 # Prevent Token Reread with every change in Request
 
-Add this to export:
+Add this to export, or see JSON Config block below:
 
 > export CLAUDE_CODE_ATTRIBUTION_HEADER=0 # From YouTube Video - Kai (Prevent Reread all tokens from prior checkpoint)
 
@@ -66,3 +66,56 @@ I can't provide a verbatim transcript of the video, but here is a detailed, time
 * [[25:50](https://www.youtube.com/watch?v=KIadIqLawJs&t=1550)] Faster GPUs (like an RTX 3090 reading at ~3,000 tokens/sec) reduce the prefill penalty of broken caching, shifting the bottleneck to effort level and output tokens. Cloud API users pay far less for cached reads, so they can simply choose based on leaderboard score or existing workflow habits.
 * [[27:15](https://www.youtube.com/watch?v=KIadIqLawJs&t=1635)] **Best overall pick for local Qwen 4 35B:** **Qwen Code** (tied for top score, cheapest among leaders, most reliable).
 * [[27:34](https://www.youtube.com/watch?v=KIadIqLawJs&t=1654)] **Best exception for 12GB cards (e.g., RTX 3060):** **Pi**, because its tiny opening prompt and cheap compaction save significant minutes once `max_tokens` is fixed in `models.json`.
+
+
+--- 
+
+> Show me the exact configuration changes mentioned in the video for Qwen Code, Pi, and Claude Code.
+
+Here are the exact configuration changes mentioned in the video for **Qwen Code**, **Pi**, and **Claude Code** when running **Qwen 4 35B** locally.
+
+### Universal Baseline (All 5 Harnesses)
+
+Before applying harness-specific tweaks, the video recommends setting these three parameters across the board:
+
+* **Effort:** `high` (Qwen 4 supports `xhigh`, `high`, `low`, and `off`—there is no `medium`, and `llama.cpp` throws an HTTP 400 on unrecognized levels).
+* **Temperature:** `1.0` (lower temperatures like `0.2` cause 8x more runaway loops).
+* **Context Limit:** Match whatever context window your local server actually runs.
+
+---
+
+### 1. Claude Code
+
+Add these environment variables to your `~/.claude/settings.json` file under the `"env"` block:
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_ATTRIBUTION_HEADER": "0",
+    "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "262144"
+  }
+}
+
+```
+
+* **`CLAUDE_CODE_ATTRIBUTION_HEADER: "0"`**: Strips the dynamic version/hash line from the top of the system prompt. Without this, every turn misses the KV cache on `llama.cpp`, forcing a full reread (turning a ~9-minute task into ~46 minutes on an RTX 3060).
+* **`CLAUDE_CODE_MAX_CONTEXT_TOKENS`**: Overrides Claude Code's 1M-token default so context compaction triggers before hitting your local server's actual limit. (Replace `"262144"` with your server's configured context window.)
+* **`--bare` flag**: Mentioned alongside Unsloth's local guide as an optional flag to further trim the opening prompt overhead.
+
+### 2. Pi Coding Agent
+
+Edit your `~/.pi/agent/models.json` file and explicitly set **`maxTokens`** for your Qwen 4 model entry:
+
+```json
+{
+  "maxTokens": 65536
+}
+
+```
+
+* **Why:** Because custom/local Qwen 4 endpoints can sit outside Pi's built-in catalog, Pi silently applies a hidden **16,384-token** output cap. Raising `maxTokens` prevents Qwen 4's long reasoning chains from getting cut off mid-thought (which caused 17 of 89 Terminal Bench failures in Hugging Face's test).
+
+### 3. Qwen Code
+
+* **Runtime requirement:** Run it on **Node 22**.
+* **No other overrides needed:** The video didn't specify any JSON/env-var fixes for Qwen Code—it is already tuned for Qwen 4 out of the box (though note that its default safety mode adds a quick second-pass classifier check before risky tool calls).
